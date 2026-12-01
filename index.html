@@ -55,10 +55,17 @@
   .scan-hero h3{margin:0 0 4px}
   .scan-hero p{margin:0 0 16px}
   .scan-actions{display:flex;gap:10px}
+  .range{display:flex;gap:10px}
+  .range>div{flex:1;min-width:0}
+  select,input[type=number]{width:100%;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font-size:16px;outline:none;margin-bottom:14px}
+  select:focus,input[type=number]:focus{border-color:var(--brand)}
   .scan-actions>*{flex:1}
   .file-btn{position:relative;overflow:hidden}
   .file-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
   #reader{border-radius:12px;overflow:hidden;margin-top:14px}
+  .zoom{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13px;font-weight:600;color:var(--muted)}
+  .zoom input{flex:1;accent-color:var(--brand)}
+  .tips{margin-top:12px;font-size:12px;color:var(--muted);text-align:left;line-height:1.5;background:var(--bg);padding:10px 12px;border-radius:10px}
   #reader video{border-radius:12px}
   .partial{margin-top:12px;padding:10px 12px;background:var(--amber-soft);color:var(--amber);border-radius:10px;font-size:13px}
   .bar{height:6px;background:#f1e3b5;border-radius:4px;margin-top:6px;overflow:hidden}
@@ -95,7 +102,7 @@
 
 <!-- ======== CONFIG: Paste your Apps Script Web App URL here (leave as is for DEMO mode) ======== -->
 <script>
-  const API_URL = 'https://script.google.com/macros/s/AKfycbzR-Eglvp36iI-1t5JILs1gAuAjNgpIYdPxMpwKDCa_PO5jt8ct515NMqKUamRBjaNwvw/exec';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbwYcb0mfb3OwdXvxkuYYIbvWkO4HIhJoWPol3F9ThIlhBL0POlrEE3MPtP5yWMoRm99ig/exec';
 </script>
 
 <div id="toast"></div>
@@ -133,7 +140,25 @@
           <label class="btn btn-soft file-btn" style="margin:0">🖼 Photo<input type="file" accept="image/*" capture="environment" id="fileIn"></label>
         </div>
         <div id="reader"></div>
+        <div id="zoomBox" class="zoom hidden"><span>🔍 Zoom</span><input type="range" id="zoom"></div>
+        <div class="tips">💡 Tips: keep the phone <b>20–40 cm</b> from the screen • use <b>Full Screen</b> in the app •
+          turn screen brightness up • if lines appear on camera, tilt the phone slightly</div>
         <div id="partial"></div>
+      </div>
+
+      <div class="card hidden" id="manualCard">
+        <h3 style="margin:0 0 4px">➕ Add Manual Pages <span class="muted">(admin)</span></h3>
+        <p class="muted" style="margin:0 0 14px">Pages added here are saved separately and counted in the Date Report.</p>
+        <div class="range">
+          <div><label>Date</label><input type="date" id="mDate"></div>
+          <div><label>Site</label><select id="mSite"></select></div>
+        </div>
+        <div class="range">
+          <div><label>Pages</label><input type="number" id="mPages" min="1" step="1" inputmode="numeric" placeholder="e.g. 500"></div>
+          <div><label>Volumes (optional)</label><input type="number" id="mVols" min="0" step="1" inputmode="numeric" placeholder="0"></div>
+        </div>
+        <label>Note (optional)</label><input type="text" id="mNote" maxlength="200" placeholder="e.g. old backlog">
+        <button class="btn btn-primary" id="mAdd">Add Pages</button>
       </div>
 
       <div class="sec-title"><h2>Scanned reports (<span id="count">0</span>)</h2><span class="muted" id="grand"></span></div>
@@ -178,7 +203,10 @@ async function api(body){
   return r.json();
 }
 function demoApi(b){
-  if (b.action==='login') return {ok:true,user:b.user,site:'Demo Site'};
+  if (b.action==='login') return b.user==='admin'
+    ? {ok:true,user:'admin',site:'ALL',admin:true,sites:['Site 1','Site 2','Site 3','Site 4','Site 5']}
+    : {ok:true,user:b.user,site:'Demo Site'};
+  if (b.action==='manual') return {ok:true,site:b.site,pages:+b.pages};
   if (b.action==='submit') return {ok:true,results:b.reports.map(r=>({id:r.id,status:'ok'}))};
 }
 
@@ -188,7 +216,12 @@ function showView(){
   $('loginView').classList.toggle('hidden',logged);
   $('appView').classList.toggle('hidden',!logged);
   $('demoNote').classList.toggle('hidden',!DEMO);
-  if (logged) $('who').textContent = `${auth.user} • ${auth.site}${DEMO?' • DEMO':''}`;
+  if (logged) $('who').textContent = `${auth.user} • ${auth.admin?'Admin':auth.site}${DEMO?' • DEMO':''}`;
+  $('manualCard').classList.toggle('hidden', !(logged && auth.admin));
+  if (logged && auth.admin) {
+    $('mSite').innerHTML = (auth.sites||[]).map(s=>`<option>${esc(s)}</option>`).join('');
+    if (!$('mDate').value) $('mDate').value = isoToday();
+  }
   render();
 }
 $('loginBtn').onclick = async ()=>{
@@ -198,7 +231,7 @@ $('loginBtn').onclick = async ()=>{
   try{
     const r=await api({action:'login',user,pass});
     if(!r.ok) throw new Error(r.error);
-    auth={user,pass,site:r.site,admin:!!r.admin}; store.set('sr_auth',auth); showView();
+    auth={user,pass,site:r.site,admin:!!r.admin,sites:r.sites||[]}; store.set('sr_auth',auth); showView();
   }catch(e){ toast('Login failed: '+esc(e.message),'err'); }
   b.disabled=false; b.textContent='Login';
 };
@@ -208,7 +241,42 @@ $('logoutBtn').onclick = ()=>{
   auth=null; store.del('sr_auth'); stopScan(); showView();
 };
 
+// ---------------- manual pages (admin) ----------------
+function isoToday(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
+$('mAdd').onclick=async()=>{
+  const date=$('mDate').value, site=$('mSite').value, pages=$('mPages').value.trim(), vols=$('mVols').value.trim()||'0';
+  if(!date||!site) return toast('Choose date and site','err');
+  if(!/^\d+$/.test(pages)||+pages<1) return toast('Enter pages (whole number)','err');
+  if(!/^\d+$/.test(vols)) return toast('Volumes must be a whole number','err');
+  const b=$('mAdd'); b.disabled=true; b.textContent='Saving...';
+  try{
+    const r=await api({action:'manual',user:auth.user,pass:auth.pass,date,site,pages:+pages,volumes:+vols,note:$('mNote').value.trim()});
+    if(!r.ok) throw new Error(r.error);
+    const [y,m,d]=date.split('-');
+    toast(`✔ ${fmt(pages)} pages added for ${esc(site)} on ${d}-${m}-${y}`,'ok',4000);
+    $('mPages').value=''; $('mVols').value=''; $('mNote').value='';
+  }catch(e){ toast('Not saved: '+esc(e.message),'err',5000); }
+  b.disabled=false; b.textContent='Add Pages';
+};
+
 // ---------------- QR ----------------
+const B45='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:';
+function b45decode(str){
+  const out=[];
+  for(let i=0;i<str.length;i+=3){
+    const a=B45.indexOf(str[i]), b=B45.indexOf(str[i+1]);
+    if(i+2<str.length){ const n=a+b*45+B45.indexOf(str[i+2])*2025; out.push(n>>8, n&255); }
+    else out.push(a+b*45);
+  }
+  return new Uint8Array(out);
+}
+async function inflateBytes(bin){
+  if('DecompressionStream' in window){
+    const s=new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate'));
+    return await new Response(s).text();
+  }
+  return pako.inflate(bin,{to:'string'});
+}
 async function inflate(b64){
   const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
   if('DecompressionStream' in window){
@@ -218,21 +286,25 @@ async function inflate(b64){
   return pako.inflate(bin,{to:'string'});
 }
 async function handleText(text){
-  if(!text.startsWith('SR1|')){ toast('This is not a report QR code','err'); return; }
-  const f=text.split('|'); const id=f[1], i=+f[2], n=+f[3], chunk=f.slice(4).join('|');
+  let ver, id, i, n, chunk;
+  if(text.startsWith('SR2:')){            // new compact format (base45)
+    const f=text.split(':'); ver=2; id=f[1].toLowerCase(); i=+f[2]; n=+f[3]; chunk=f.slice(4).join(':');
+  } else if(text.startsWith('SR1|')){     // old format (base64)
+    const f=text.split('|'); ver=1; id=f[1]; i=+f[2]; n=+f[3]; chunk=f.slice(4).join('|');
+  } else { toast('This is not a report QR code','err'); return; }
   if(queue.some(r=>r.id===id)){ toast('This report is already scanned','info',1800); return; }
-  const p=partial[id]||(partial[id]={n,parts:{}});
+  const p=partial[id]||(partial[id]={n,ver,parts:{}});
   if(p.parts[i]) return;
   p.parts[i]=chunk;
   if(Object.keys(p.parts).length<n){ beep(600); renderPartial(); return; }
   try{
     let data=''; for(let k=1;k<=n;k++) data+=p.parts[k];
-    const rep=JSON.parse(await inflate(data));
+    const rep=JSON.parse(p.ver===2 ? await inflateBytes(b45decode(data)) : await inflate(data));
     delete partial[id]; queue.unshift(rep); store.set('sr_queue',queue);
     beep(1000); if(navigator.vibrate) navigator.vibrate(120);
     const t=totals(rep); toast(`✔ ${esc(rep.op)}: ${t.v} volumes, ${fmt(t.p)} pages`,'ok');
     render();
-  }catch(e){ delete partial[id]; toast('Could not read QR, please scan again','err'); }
+  }catch(e){ console.error('QR decode failed', e); delete partial[id]; toast('Could not read QR, please scan again','err'); }
   renderPartial();
 }
 function renderPartial(){
@@ -248,12 +320,26 @@ async function startScan(){
   scanner=scanner||new Html5Qrcode('reader',{experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
   try{
     await scanner.start({facingMode:'environment'},
-      {fps:10,qrbox:(w,h)=>{const s=Math.floor(Math.min(w,h)*.85);return{width:s,height:s}}},
+      {fps:15, disableFlip:true,
+       videoConstraints:{facingMode:'environment', width:{ideal:1920}, height:{ideal:1080},
+                         advanced:[{focusMode:'continuous'}]}},
       t=>handleText(t),()=>{});
     scanning=true; $('scanBtn').textContent='⏹ Stop';
+    setupZoom();
   }catch(e){ toast('Could not open camera: '+esc(e.message||e),'err',5000); }
 }
+function setupZoom(){
+  const box=$('zoomBox'); box.classList.add('hidden');
+  try{
+    const cap=scanner.getRunningTrackCapabilities();
+    if(!cap||!cap.zoom) return;
+    const z=$('zoom'); z.min=cap.zoom.min; z.max=Math.min(cap.zoom.max,5); z.step=cap.zoom.step||0.1;
+    z.value=cap.zoom.min; box.classList.remove('hidden');
+    z.oninput=()=>scanner.applyVideoConstraints({advanced:[{zoom:+z.value}]}).catch(()=>{});
+  }catch(e){}
+}
 async function stopScan(){
+  $('zoomBox').classList.add('hidden');
   if(scanner&&scanning){try{await scanner.stop()}catch(e){}}
   scanning=false; $('scanBtn').textContent='📷 Start Scan';
 }
