@@ -161,7 +161,8 @@
         <button class="btn btn-primary" id="mAdd">Add Pages</button>
       </div>
 
-      <div class="sec-title"><h2>Scanned reports (<span id="count">0</span>)</h2><span class="muted" id="grand"></span></div>
+      <div class="sec-title"><h2>Scanned reports (<span id="count">0</span>)</h2>
+        <span><span class="muted" id="grand"></span> <button class="btn btn-soft btn-sm" id="newScanBtn" onclick="newScan()">🆕 New Scan</button></span></div>
       <div id="list"></div>
     </section>
 
@@ -181,7 +182,10 @@ const store = {
   del(k){try{localStorage.removeItem(k)}catch(e){}},
 };
 let auth = store.get('sr_auth', null);
-let queue = store.get('sr_queue', []);
+// each login keeps its own list of scanned reports
+const qKey = () => 'sr_queue_' + (auth ? String(auth.user).toLowerCase() : 'none');
+let queue = auth ? store.get(qKey(), []) : [];
+const saveQueue = () => store.set(qKey(), queue);
 const partial = {};
 let scanner = null, scanning = false;
 
@@ -231,15 +235,26 @@ $('loginBtn').onclick = async ()=>{
   try{
     const r=await api({action:'login',user,pass});
     if(!r.ok) throw new Error(r.error);
-    auth={user,pass,site:r.site,admin:!!r.admin,sites:r.sites||[]}; store.set('sr_auth',auth); showView();
+    auth={user,pass,site:r.site,admin:!!r.admin,sites:r.sites||[]}; store.set('sr_auth',auth);
+    queue=store.get(qKey(),[]); showView();
   }catch(e){ toast('Login failed: '+esc(e.message),'err'); }
   b.disabled=false; b.textContent='Login';
 };
 $('p').addEventListener('keydown',e=>{if(e.key==='Enter')$('loginBtn').click()});
 $('logoutBtn').onclick = ()=>{
-  if(queue.length && !confirm(`${queue.length} report(s) not submitted yet. Log out anyway?`)) return;
-  auth=null; store.del('sr_auth'); stopScan(); showView();
+  if(queue.length){
+    if(!confirm(`${queue.length} report(s) are not submitted yet.\n\nOK = discard them and log out\nCancel = stay and submit first`)) return;
+    queue=[]; saveQueue();
+  }
+  for(const k in partial) delete partial[k];
+  auth=null; store.del('sr_auth'); stopScan(); queue=[]; renderPartial(); showView();
 };
+function newScan(){
+  if(queue.length && !confirm(`Clear ${queue.length} scanned report(s) that are not submitted?`)) return;
+  queue=[]; saveQueue();
+  for(const k in partial) delete partial[k];
+  renderPartial(); render(); toast('Ready for a new scan','info',1800);
+}
 
 // ---------------- manual pages (admin) ----------------
 function isoToday(){const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
@@ -300,7 +315,7 @@ async function handleText(text){
   try{
     let data=''; for(let k=1;k<=n;k++) data+=p.parts[k];
     const rep=JSON.parse(p.ver===2 ? await inflateBytes(b45decode(data)) : await inflate(data));
-    delete partial[id]; queue.unshift(rep); store.set('sr_queue',queue);
+    delete partial[id]; queue.unshift(rep); saveQueue();
     beep(1000); if(navigator.vibrate) navigator.vibrate(120);
     const t=totals(rep); toast(`✔ ${esc(rep.op)}: ${t.v} volumes, ${fmt(t.p)} pages`,'ok');
     render();
@@ -380,7 +395,7 @@ function render(){
   $('submitBtn').disabled=!queue.length;
   $('submitBtn').textContent = queue.length ? `⬆ ${queue.length} Report(s) to Sheet` : '⬆ Submit to Sheet';
 }
-window.removeRep=idx=>{ if(!confirm('Remove this report from the list?')) return; queue.splice(idx,1); store.set('sr_queue',queue); render(); };
+window.removeRep=idx=>{ if(!confirm('Remove this report from the list?')) return; queue.splice(idx,1); saveQueue(); render(); };
 
 $('submitBtn').onclick=async()=>{
   if(!queue.length) return;
@@ -390,7 +405,7 @@ $('submitBtn').onclick=async()=>{
     if(!r.ok) throw new Error(r.error);
     const done=new Set(); let ok=0,dup=0,wa=0; const errs=[];
     r.results.forEach(x=>{ if(x.notify==='sent') wa++; if(x.status==='ok'){done.add(x.id);ok++} else if(x.status==='duplicate'){done.add(x.id);dup++} else errs.push(x.id) });
-    queue=queue.filter(q=>!done.has(q.id)); store.set('sr_queue',queue);
+    queue=queue.filter(q=>!done.has(q.id)); saveQueue();
     let t=`✔ ${ok} report(s) saved to Sheet`; if(dup) t+=` • ${dup} already existed`; if(wa) t+=` • Message sent to ${wa} operator(s)`; if(errs.length) t+=` • ${errs.length} error`;
     toast(t, errs.length?'err':'ok', 5000);
   }catch(e){ toast('Submit failed (check internet). Reports are saved on this phone.','err',5000); }
