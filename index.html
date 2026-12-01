@@ -91,6 +91,23 @@
   .sticky-submit .btn{box-shadow:0 8px 20px rgba(18,128,92,.3)}
 
   /* ---------- toast ---------- */
+  .done{position:fixed;inset:0;z-index:30;background:rgba(15,20,28,.55);display:grid;place-items:center;padding:20px}
+  .done-card{background:#fff;border-radius:20px;padding:26px 22px;width:100%;max-width:360px;text-align:center;box-shadow:0 20px 50px rgba(0,0,0,.25);animation:pop .25s ease-out}
+  .done-card h2{margin:10px 0 2px;font-size:22px}
+  .done-card p{margin:0 0 14px}
+  .tick{width:86px;height:86px;margin:0 auto}
+  .tick svg{width:100%;height:100%}
+  .tick circle{fill:none;stroke:var(--green);stroke-width:4;stroke-dasharray:151;stroke-dashoffset:151;animation:draw .5s ease-out forwards}
+  .tick path{fill:none;stroke:var(--green);stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:draw .35s .45s ease-out forwards}
+  .done-stats{display:flex;gap:10px;margin-bottom:12px}
+  .done-stats>div{flex:1;background:var(--green-soft);border-radius:12px;padding:10px}
+  .done-stats b{display:block;font-size:22px;color:var(--green)}
+  .done-stats small{color:var(--green);font-size:12px;font-weight:600}
+  .code-box{background:var(--brand-soft);border-radius:12px;padding:10px;margin-bottom:14px}
+  .code-box small{display:block;color:var(--brand);font-size:12px;font-weight:600}
+  .code-box b{font-size:34px;letter-spacing:8px;color:var(--brand)}
+  @keyframes draw{to{stroke-dashoffset:0}}
+  @keyframes pop{from{transform:scale(.9);opacity:0}to{transform:scale(1);opacity:1}}
   #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%) translateY(-120%);transition:.25s;z-index:20;visibility:hidden;max-width:92%;padding:12px 16px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,.12)}
   #toast.show{transform:translateX(-50%) translateY(0);visibility:visible}
   #toast.ok{background:var(--green-soft);color:var(--green)}
@@ -106,6 +123,19 @@
 </script>
 
 <div id="toast"></div>
+
+<!-- scan complete popup -->
+<div id="done" class="done hidden">
+  <div class="done-card">
+    <div class="tick"><svg viewBox="0 0 52 52"><circle cx="26" cy="26" r="24"/><path d="M14 27 l8 8 l16 -18"/></svg></div>
+    <h2>Scan Complete</h2>
+    <p id="doneWho" class="muted"></p>
+    <div class="done-stats"><div><b id="donePages">0</b><small>Pages</small></div><div><b id="doneVols">0</b><small>Volumes</small></div></div>
+    <div class="code-box"><small>Confirmation code — tell the operator</small><b id="doneCode">0000</b></div>
+    <button class="btn btn-primary" id="doneNext">📷 Scan Next</button>
+    <button class="btn btn-soft" id="doneClose" style="width:100%;margin-top:8px">Done</button>
+  </div>
+</div>
 
 <!-- ================= LOGIN ================= -->
 <div id="loginView" class="login-wrap">
@@ -211,7 +241,7 @@ function demoApi(b){
     ? {ok:true,user:'admin',site:'ALL',admin:true,sites:['Site 1','Site 2','Site 3','Site 4','Site 5']}
     : {ok:true,user:b.user,site:'Demo Site'};
   if (b.action==='manual') return {ok:true,site:b.site,pages:+b.pages};
-  if (b.action==='submit') return {ok:true,results:b.reports.map(r=>({id:r.id,status:'ok'}))};
+  if (b.action==='submit') return {ok:true,supervisor:'sent',results:b.reports.map(r=>({id:r.id,status:'ok'}))};
 }
 
 // ---------------- login ----------------
@@ -316,12 +346,29 @@ async function handleText(text){
     let data=''; for(let k=1;k<=n;k++) data+=p.parts[k];
     const rep=JSON.parse(p.ver===2 ? await inflateBytes(b45decode(data)) : await inflate(data));
     delete partial[id]; queue.unshift(rep); saveQueue();
-    beep(1000); if(navigator.vibrate) navigator.vibrate(120);
-    const t=totals(rep); toast(`✔ ${esc(rep.op)}: ${t.v} volumes, ${fmt(t.p)} pages`,'ok');
+    beep(1000); if(navigator.vibrate) navigator.vibrate([80,60,120]);
+    await stopScan();
+    showDone(rep);
     render();
   }catch(e){ console.error('QR decode failed', e); delete partial[id]; toast('Could not read QR, please scan again','err'); }
   renderPartial();
 }
+// same 4-digit code is computed by the operator app (FNV-1a hash of the report id)
+function confirmCode(id){
+  let h=0x811c9dc5; const s='SR-OK-'+String(id).toLowerCase();
+  for(let i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=Math.imul(h,0x01000193)>>>0; }
+  return String(h%10000).padStart(4,'0');
+}
+function showDone(rep){
+  const t=totals(rep);
+  $('doneWho').textContent=`${rep.op} • ${rep.site||''} • ${rep.dt}`;
+  $('donePages').textContent=fmt(t.p); $('doneVols').textContent=fmt(t.v);
+  $('doneCode').textContent=confirmCode(rep.id);
+  $('done').classList.remove('hidden');
+}
+$('doneNext').onclick=()=>{ $('done').classList.add('hidden'); startScan(); };
+$('doneClose').onclick=()=>{ $('done').classList.add('hidden'); window.scrollTo({top:document.getElementById('list').offsetTop-80,behavior:'smooth'}); };
+
 function renderPartial(){
   $('partial').innerHTML=Object.entries(partial).map(([id,p])=>{
     const g=Object.keys(p.parts).length;
@@ -383,7 +430,7 @@ function render(){
     return `<div class="card">
       <div class="rep-head">
         <div class="avatar">${esc((r.op||'?')[0].toUpperCase())}</div>
-        <div class="rep-who"><b>${esc(r.op)}</b><span class="muted">${esc(r.site||'')} • ${esc(r.dt)}</span></div>
+        <div class="rep-who"><b>${esc(r.op)}</b><span class="muted">${esc(r.site||'')} • ${esc(r.dt)} • Code <b style="color:var(--brand)">${confirmCode(r.id)}</b></span></div>
         <button class="x" onclick="removeRep(${idx})">✕</button>
       </div>
       <div style="margin-top:10px">${r.m.map(m=>{const x=sumRegs(m);return `<div class="mz"><span>Mouza ${esc(m.n)}</span><span>${x.v} vol • ${fmt(x.p)} pages</span></div>`}).join('')}</div>
@@ -406,7 +453,7 @@ $('submitBtn').onclick=async()=>{
     const done=new Set(); let ok=0,dup=0,wa=0; const errs=[];
     r.results.forEach(x=>{ if(x.notify==='sent') wa++; if(x.status==='ok'){done.add(x.id);ok++} else if(x.status==='duplicate'){done.add(x.id);dup++} else errs.push(x.id) });
     queue=queue.filter(q=>!done.has(q.id)); saveQueue();
-    let t=`✔ ${ok} report(s) saved to Sheet`; if(dup) t+=` • ${dup} already existed`; if(wa) t+=` • Message sent to ${wa} operator(s)`; if(errs.length) t+=` • ${errs.length} error`;
+    let t=`✔ ${ok} report(s) saved to Sheet`; if(dup) t+=` • ${dup} already existed`; if(wa) t+=` • Message sent to ${wa} operator(s)`; if(r.supervisor==='sent') t+=' • 📧 Report sent to supervisor'; if(errs.length) t+=` • ${errs.length} error`;
     toast(t, errs.length?'err':'ok', 5000);
   }catch(e){ toast('Submit failed (check internet). Reports are saved on this phone.','err',5000); }
   render();
