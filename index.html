@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4fd8">
+<title>Scan Report Portal</title>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://unpkg.com/pako@2.1.0/dist/pako_inflate.min.js"></script>
+<style>
+  :root{
+    --brand:#1f4fd8; --brand-soft:#eaf0ff; --ink:#172033; --muted:#6b7488; --line:#e7eaf0;
+    --bg:#f5f7fb; --card:#fff; --green:#12805c; --green-soft:#e5f6ef; --red:#c0362c; --red-soft:#fdeceb;
+    --amber:#9a6700; --amber-soft:#fff6db; --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+  button,input{font:inherit}
+  .hidden{display:none!important}
+
+  /* ---------- login ---------- */
+  .login-wrap{min-height:100vh;display:grid;place-items:center;padding:24px}
+  .login{width:100%;max-width:380px;background:var(--card);border-radius:20px;padding:28px 24px;box-shadow:0 10px 30px rgba(23,32,51,.08)}
+  .logo{width:56px;height:56px;border-radius:16px;background:var(--brand);color:#fff;display:grid;place-items:center;font-size:28px;margin-bottom:14px}
+  .login h1{margin:0 0 4px;font-size:22px}
+  .login p{margin:0 0 22px;color:var(--muted);font-size:14px}
+  label{display:block;font-size:13px;font-weight:600;color:var(--muted);margin-bottom:6px}
+  input[type=text],input[type=password],input[type=date]{width:100%;padding:13px 14px;border:1.5px solid var(--line);border-radius:12px;background:#fff;font-size:16px;outline:none;margin-bottom:14px}
+  input:focus{border-color:var(--brand)}
+  .btn{border:0;border-radius:12px;padding:14px 16px;font-weight:700;font-size:16px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+  .btn-primary{background:var(--brand);color:#fff;width:100%}
+  .btn-primary:disabled{opacity:.5}
+  .btn-soft{background:var(--brand-soft);color:var(--brand)}
+  .btn-green{background:var(--green);color:#fff;width:100%}
+  .btn-green:disabled{background:#b9c3cf}
+  .btn-sm{padding:8px 12px;font-size:13px;border-radius:10px}
+  .demo{margin-top:16px;padding:10px 12px;border-radius:10px;background:var(--amber-soft);color:var(--amber);font-size:13px}
+
+  /* ---------- app shell ---------- */
+  .top{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line);padding:12px 16px;display:flex;align-items:center;gap:12px}
+  .top .logo{width:36px;height:36px;border-radius:10px;font-size:18px;margin:0}
+  .top .t{flex:1;min-width:0}
+  .top .t b{display:block;font-size:16px}
+  .top .t span{font-size:12px;color:var(--muted)}
+  .icon-btn{border:0;background:var(--bg);width:38px;height:38px;border-radius:10px;font-size:17px;cursor:pointer}
+  main{max-width:680px;margin:0 auto;padding:16px 16px 100px}
+  .card{background:var(--card);border-radius:var(--radius);padding:16px;margin-bottom:14px;border:1px solid var(--line)}
+  .sec-title{display:flex;justify-content:space-between;align-items:center;margin:20px 2px 10px}
+  .sec-title h2{font-size:15px;margin:0}
+  .muted{color:var(--muted);font-size:13px}
+
+  /* ---------- scan ---------- */
+  .scan-hero{text-align:center;padding:22px 16px}
+  .scan-hero .big{width:76px;height:76px;margin:0 auto 12px;border-radius:22px;background:var(--brand-soft);display:grid;place-items:center;font-size:36px}
+  .scan-hero h3{margin:0 0 4px}
+  .scan-hero p{margin:0 0 16px}
+  .scan-actions{display:flex;gap:10px}
+  .scan-actions>*{flex:1}
+  .file-btn{position:relative;overflow:hidden}
+  .file-btn input{position:absolute;inset:0;opacity:0;cursor:pointer}
+  #reader{border-radius:12px;overflow:hidden;margin-top:14px}
+  #reader video{border-radius:12px}
+  .partial{margin-top:12px;padding:10px 12px;background:var(--amber-soft);color:var(--amber);border-radius:10px;font-size:13px}
+  .bar{height:6px;background:#f1e3b5;border-radius:4px;margin-top:6px;overflow:hidden}
+  .bar div{height:100%;background:var(--amber)}
+
+  .rep-head{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+  .avatar{width:40px;height:40px;border-radius:12px;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;font-weight:800;flex:none}
+  .rep-who{flex:1;min-width:0}
+  .rep-who b{display:block}
+  .x{border:0;background:none;color:var(--muted);font-size:18px;cursor:pointer;padding:4px}
+  .mz{display:flex;justify-content:space-between;padding:9px 0;border-bottom:1px dashed var(--line);font-size:14px}
+  .mz:last-of-type{border-bottom:0}
+  .mz span:last-child{color:var(--muted);white-space:nowrap}
+  .rep-total{display:flex;gap:10px;margin-top:10px}
+  .pill{flex:1;background:var(--bg);border-radius:10px;padding:10px;text-align:center}
+  .pill b{display:block;font-size:18px}
+  .pill small{color:var(--muted);font-size:12px}
+  details summary{cursor:pointer;color:var(--brand);font-size:13px;font-weight:600;margin-top:12px;list-style:none}
+  pre{white-space:pre-wrap;font-size:12px;background:var(--bg);padding:10px;border-radius:10px;max-height:300px;overflow:auto;margin:8px 0 0}
+  .empty{text-align:center;padding:26px 10px;color:var(--muted);font-size:14px}
+  .sticky-submit{position:fixed;left:0;right:0;bottom:0;padding:10px 16px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 35%);z-index:4;pointer-events:none}
+  .sticky-submit .in{max-width:680px;margin:0 auto;pointer-events:auto}
+  .sticky-submit .btn{box-shadow:0 8px 20px rgba(18,128,92,.3)}
+
+  /* ---------- toast ---------- */
+  #toast{position:fixed;left:50%;top:16px;transform:translateX(-50%) translateY(-120%);transition:.25s;z-index:20;visibility:hidden;max-width:92%;padding:12px 16px;border-radius:12px;font-size:14px;font-weight:600;box-shadow:0 10px 25px rgba(0,0,0,.12)}
+  #toast.show{transform:translateX(-50%) translateY(0);visibility:visible}
+  #toast.ok{background:var(--green-soft);color:var(--green)}
+  #toast.err{background:var(--red-soft);color:var(--red)}
+  #toast.info{background:var(--brand-soft);color:var(--brand)}
+</style>
+</head>
+<body>
+
+<!-- ======== CONFIG: Paste your Apps Script Web App URL here (leave as is for DEMO mode) ======== -->
+<script>
+  const API_URL = 'https://script.google.com/macros/s/AKfycbzR-Eglvp36iI-1t5JILs1gAuAjNgpIYdPxMpwKDCa_PO5jt8ct515NMqKUamRBjaNwvw/exec';
+</script>
+
+<div id="toast"></div>
+
+<!-- ================= LOGIN ================= -->
+<div id="loginView" class="login-wrap">
+  <div class="login">
+    <div class="logo">📋</div>
+    <h1>Scan Report Portal</h1>
+    <p>Supervisor sign in</p>
+    <label>Username</label><input type="text" id="u" autocomplete="username" autocapitalize="off">
+    <label>Password</label><input type="password" id="p" autocomplete="current-password">
+    <button class="btn btn-primary" id="loginBtn">Login</button>
+    <div class="demo hidden" id="demoNote">Demo mode: API_URL is not set. Enter any username/password to preview the design.</div>
+  </div>
+</div>
+
+<!-- ================= APP ================= -->
+<div id="appView" class="hidden">
+  <div class="top">
+    <div class="logo">📋</div>
+    <div class="t"><b>Scan Report Portal</b><span id="who"></span></div>
+    <button class="btn btn-soft btn-sm" id="logoutBtn">Logout</button>
+  </div>
+
+  <main>
+    <!-- ---------- SCAN TAB ---------- -->
+    <section>
+      <div class="card scan-hero">
+        <div class="big">📷</div>
+        <h3>Scan the operator's QR code</h3>
+        <p class="muted">Point the camera at the QR code on each operator's screen</p>
+        <div class="scan-actions">
+          <button class="btn btn-primary" id="scanBtn">📷 Start Scan</button>
+          <label class="btn btn-soft file-btn" style="margin:0">🖼 Photo<input type="file" accept="image/*" capture="environment" id="fileIn"></label>
+        </div>
+        <div id="reader"></div>
+        <div id="partial"></div>
+      </div>
+
+      <div class="sec-title"><h2>Scanned reports (<span id="count">0</span>)</h2><span class="muted" id="grand"></span></div>
+      <div id="list"></div>
+    </section>
+
+  </main>
+
+  <div class="sticky-submit" id="submitWrap">
+    <div class="in"><button class="btn btn-green" id="submitBtn" disabled>⬆ Submit to Sheet</button></div>
+  </div>
+
+</div>
+
+<script>
+const DEMO = API_URL.startsWith('PASTE');
+const store = {
+  get(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}},
+  del(k){try{localStorage.removeItem(k)}catch(e){}},
+};
+let auth = store.get('sr_auth', null);
+let queue = store.get('sr_queue', []);
+const partial = {};
+let scanner = null, scanning = false;
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt = n => Number(n||0).toLocaleString('en-US');
+
+let toastT;
+function toast(text, type='info', ms=3000){
+  const t=$('toast'); t.className=type; t.innerHTML=text;
+  requestAnimationFrame(()=>t.classList.add('show'));
+  clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'), ms);
+}
+
+// ---------------- API ----------------
+async function api(body){
+  if (DEMO) return demoApi(body);
+  const r = await fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(body)});
+  return r.json();
+}
+function demoApi(b){
+  if (b.action==='login') return {ok:true,user:b.user,site:'Demo Site'};
+  if (b.action==='submit') return {ok:true,results:b.reports.map(r=>({id:r.id,status:'ok'}))};
+}
+
+// ---------------- login ----------------
+function showView(){
+  const logged=!!auth;
+  $('loginView').classList.toggle('hidden',logged);
+  $('appView').classList.toggle('hidden',!logged);
+  $('demoNote').classList.toggle('hidden',!DEMO);
+  if (logged) $('who').textContent = `${auth.user} • ${auth.site}${DEMO?' • DEMO':''}`;
+  render();
+}
+$('loginBtn').onclick = async ()=>{
+  const user=$('u').value.trim(), pass=$('p').value;
+  if(!user||!pass) return toast('Enter username and password','err');
+  const b=$('loginBtn'); b.disabled=true; b.textContent='Please wait...';
+  try{
+    const r=await api({action:'login',user,pass});
+    if(!r.ok) throw new Error(r.error);
+    auth={user,pass,site:r.site,admin:!!r.admin}; store.set('sr_auth',auth); showView();
+  }catch(e){ toast('Login failed: '+esc(e.message),'err'); }
+  b.disabled=false; b.textContent='Login';
+};
+$('p').addEventListener('keydown',e=>{if(e.key==='Enter')$('loginBtn').click()});
+$('logoutBtn').onclick = ()=>{
+  if(queue.length && !confirm(`${queue.length} report(s) not submitted yet. Log out anyway?`)) return;
+  auth=null; store.del('sr_auth'); stopScan(); showView();
+};
+
+// ---------------- QR ----------------
+async function inflate(b64){
+  const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+  if('DecompressionStream' in window){
+    const s=new Blob([bin]).stream().pipeThrough(new DecompressionStream('deflate'));
+    return await new Response(s).text();
+  }
+  return pako.inflate(bin,{to:'string'});
+}
+async function handleText(text){
+  if(!text.startsWith('SR1|')){ toast('This is not a report QR code','err'); return; }
+  const f=text.split('|'); const id=f[1], i=+f[2], n=+f[3], chunk=f.slice(4).join('|');
+  if(queue.some(r=>r.id===id)){ toast('This report is already scanned','info',1800); return; }
+  const p=partial[id]||(partial[id]={n,parts:{}});
+  if(p.parts[i]) return;
+  p.parts[i]=chunk;
+  if(Object.keys(p.parts).length<n){ beep(600); renderPartial(); return; }
+  try{
+    let data=''; for(let k=1;k<=n;k++) data+=p.parts[k];
+    const rep=JSON.parse(await inflate(data));
+    delete partial[id]; queue.unshift(rep); store.set('sr_queue',queue);
+    beep(1000); if(navigator.vibrate) navigator.vibrate(120);
+    const t=totals(rep); toast(`✔ ${esc(rep.op)}: ${t.v} volumes, ${fmt(t.p)} pages`,'ok');
+    render();
+  }catch(e){ delete partial[id]; toast('Could not read QR, please scan again','err'); }
+  renderPartial();
+}
+function renderPartial(){
+  $('partial').innerHTML=Object.entries(partial).map(([id,p])=>{
+    const g=Object.keys(p.parts).length;
+    return `<div class="partial">⏳ Large report: ${g} / ${p.n} QR parts received, keep scanning<div class="bar"><div style="width:${g/p.n*100}%"></div></div></div>`;
+  }).join('');
+}
+let actx;
+function beep(f){try{actx=actx||new(window.AudioContext||window.webkitAudioContext)();const o=actx.createOscillator(),g=actx.createGain();o.frequency.value=f;g.gain.value=.15;o.connect(g);g.connect(actx.destination);o.start();o.stop(actx.currentTime+.12)}catch(e){}}
+
+async function startScan(){
+  scanner=scanner||new Html5Qrcode('reader',{experimentalFeatures:{useBarCodeDetectorIfSupported:true}});
+  try{
+    await scanner.start({facingMode:'environment'},
+      {fps:10,qrbox:(w,h)=>{const s=Math.floor(Math.min(w,h)*.85);return{width:s,height:s}}},
+      t=>handleText(t),()=>{});
+    scanning=true; $('scanBtn').textContent='⏹ Stop';
+  }catch(e){ toast('Could not open camera: '+esc(e.message||e),'err',5000); }
+}
+async function stopScan(){
+  if(scanner&&scanning){try{await scanner.stop()}catch(e){}}
+  scanning=false; $('scanBtn').textContent='📷 Start Scan';
+}
+$('scanBtn').onclick=()=>scanning?stopScan():startScan();
+$('fileIn').onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  if(scanning) await stopScan();
+  scanner=scanner||new Html5Qrcode('reader');
+  try{ handleText(await scanner.scanFile(f,false)); }catch(err){ toast('No QR code found in photo','err'); }
+  e.target.value='';
+};
+
+// ---------------- scanned list ----------------
+const sumRegs=m=>{let v=0,p=0;m.y.forEach(([,rs])=>rs.forEach(g=>{v+=g[1];p+=g[2]}));return{v,p}};
+function totals(r){let v=0,p=0;r.m.forEach(m=>{const x=sumRegs(m);v+=x.v;p+=x.p});return{v,p}}
+function detailText(r){
+  return r.m.map(m=>`Mouza ${m.n}  (${m.d} / ${m.t})\n`+
+    m.y.map(([y,rs])=>`Year ${y}: `+rs.map(g=>`${g[0]} |${g[1]} vol, ${g[2]} pages|`).join(' ')).join('\n')+
+    `\nPath: ${m.p.join(' ; ')}`).join('\n\n');
+}
+function render(){
+  $('count').textContent=queue.length;
+  let gv=0,gp=0;
+  $('list').innerHTML = queue.length ? queue.map((r,idx)=>{
+    const t=totals(r); gv+=t.v; gp+=t.p;
+    return `<div class="card">
+      <div class="rep-head">
+        <div class="avatar">${esc((r.op||'?')[0].toUpperCase())}</div>
+        <div class="rep-who"><b>${esc(r.op)}</b><span class="muted">${esc(r.site||'')} • ${esc(r.dt)}</span></div>
+        <button class="x" onclick="removeRep(${idx})">✕</button>
+      </div>
+      <div style="margin-top:10px">${r.m.map(m=>{const x=sumRegs(m);return `<div class="mz"><span>Mouza ${esc(m.n)}</span><span>${x.v} vol • ${fmt(x.p)} pages</span></div>`}).join('')}</div>
+      <div class="rep-total"><div class="pill"><b>${t.v}</b><small>Total Volume</small></div><div class="pill"><b>${fmt(t.p)}</b><small>Total Pages</small></div></div>
+      <details><summary>▸ Full detail</summary><pre>${esc(detailText(r))}</pre></details>
+    </div>`;
+  }).join('') : `<div class="card empty">No reports scanned yet.<br>Tap "Start Scan" above.</div>`;
+  $('grand').textContent = queue.length ? `${gv} vol • ${fmt(gp)} pages` : '';
+  $('submitBtn').disabled=!queue.length;
+  $('submitBtn').textContent = queue.length ? `⬆ ${queue.length} Report(s) to Sheet` : '⬆ Submit to Sheet';
+}
+window.removeRep=idx=>{ if(!confirm('Remove this report from the list?')) return; queue.splice(idx,1); store.set('sr_queue',queue); render(); };
+
+$('submitBtn').onclick=async()=>{
+  if(!queue.length) return;
+  const b=$('submitBtn'); b.disabled=true; b.textContent='Submitting...';
+  try{
+    const r=await api({action:'submit',user:auth.user,pass:auth.pass,reports:queue});
+    if(!r.ok) throw new Error(r.error);
+    const done=new Set(); let ok=0,dup=0,wa=0; const errs=[];
+    r.results.forEach(x=>{ if(x.notify==='sent') wa++; if(x.status==='ok'){done.add(x.id);ok++} else if(x.status==='duplicate'){done.add(x.id);dup++} else errs.push(x.id) });
+    queue=queue.filter(q=>!done.has(q.id)); store.set('sr_queue',queue);
+    let t=`✔ ${ok} report(s) saved to Sheet`; if(dup) t+=` • ${dup} already existed`; if(wa) t+=` • Message sent to ${wa} operator(s)`; if(errs.length) t+=` • ${errs.length} error`;
+    toast(t, errs.length?'err':'ok', 5000);
+  }catch(e){ toast('Submit failed (check internet). Reports are saved on this phone.','err',5000); }
+  render();
+};
+
+showView();
+</script>
+</body>
+</html>
