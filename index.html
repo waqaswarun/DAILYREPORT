@@ -119,7 +119,7 @@
 
 <!-- ======== CONFIG: Paste your Apps Script Web App URL here (leave as is for DEMO mode) ======== -->
 <script>
-  const API_URL = 'https://script.google.com/macros/s/AKfycbxAwShQUM2UpUXv8blk8x78NEmxwMnzVpvM4bdmy3iMphQNXIeieROlwzSABWwJpqJMhA/exec';
+  const API_URL = 'https://script.google.com/macros/s/AKfycbzklx37iakcAaW5skIpAxACyj5NQNeTapA_pDn6LRaSOw3bLwIuzF9sMC8nBm7rlknrrw/exec';
 </script>
 
 <div id="toast"></div>
@@ -455,6 +455,8 @@ $('submitBtn').onclick=async()=>{
     queue=queue.filter(q=>!done.has(q.id)); saveQueue();
     let t=`✔ ${ok} report(s) saved to Sheet`; if(dup) t+=` • ${dup} already existed`; if(wa) t+=` • Message sent to ${wa} operator(s)`; if(r.supervisor==='sent') t+=' • 📧 Report sent to supervisor'; if(errs.length) t+=` • ${errs.length} error`;
     toast(t, errs.length?'err':'ok', 5000);
+    const notes=r.results.filter(x=>x.note).map(x=>`${x.status==='duplicate'?'⛔ NOT saved':'⚠ Saved'} – ${x.id.toUpperCase()}: ${x.note}`);
+    if(notes.length) setTimeout(()=>alert('Duplicate check\n\n'+notes.join('\n\n')),300);
   }catch(e){ toast('Submit failed (check internet). Reports are saved on this phone.','err',5000); }
   render();
 };
